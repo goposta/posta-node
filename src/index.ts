@@ -67,7 +67,7 @@ import {
 } from './resources/subscribers.js';
 import { CampaignsClient, AnalyticsClient } from './resources/campaigns.js';
 import {
-  FormsClient, MessagesClient, MessageFiltersClient, InboundClient,
+  FormsClient, MessagesClient, MessageFiltersClient, InboundClient, SubmissionsClient,
 } from './resources/messages.js';
 import { WebhooksClient } from './resources/webhooks.js';
 import { WorkspacesClient } from './resources/workspaces.js';
@@ -141,6 +141,8 @@ export class PostaClient {
   readonly forms: FormsClient;
   /** Reads and triages web form submissions. */
   readonly messages: MessagesClient;
+  /** A form's responses: typed answers, summaries, exports. */
+  readonly submissions: SubmissionsClient;
   /** Manages the spam filters applied to submissions. */
   readonly messageFilters: MessageFiltersClient;
   /** Reads inbound email received by Posta. */
@@ -186,6 +188,7 @@ export class PostaClient {
     this.analytics = new AnalyticsClient(this.http);
     this.forms = new FormsClient(this.http);
     this.messages = new MessagesClient(this.http);
+    this.submissions = new SubmissionsClient(this.http);
     this.messageFilters = new MessageFiltersClient(this.http);
     this.inbound = new InboundClient(this.http);
     this.apiKeys = new ApiKeysClient(this.http);
