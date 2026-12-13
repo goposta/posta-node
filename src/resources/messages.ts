@@ -5,7 +5,7 @@ import type {
   MarkSpamInput, MessageFilter, CreateMessageFilterInput,
   UpdateMessageFilterInput, TestMessageFilterInput, FilterTestResult,
   InboundEmail, MessageListOptions, InboundListOptions, ListOptions,
-  PageableResponse,
+  PageableResponse, SubmissionQuery, SubmissionSummary, TagCount,
 } from '../types.js';
 
 /**
@@ -127,6 +127,29 @@ export class MessagesClient {
     return this.http.put<Message>(`${WS}/messages/${seg(uuid)}/assign`, { user_id: userId });
   }
 
+  /**
+   * Adds and removes tags. Tags are lowercased; a tag in both lists is
+   * removed.
+   */
+  updateTags(uuid: string, add: string[] = [], remove: string[] = []): Promise<Message> {
+    return this.http.put<Message>(`${WS}/messages/${seg(uuid)}/tags`, { add, remove });
+  }
+
+  /** Sets the priority: `low`, `normal`, `high`, or `urgent`. */
+  setPriority(uuid: string, priority: string): Promise<Message> {
+    return this.http.put<Message>(`${WS}/messages/${seg(uuid)}/priority`, { priority });
+  }
+
+  /** Routes a message to a team, or clears its team when `teamId` is null. */
+  setTeam(uuid: string, teamId: number | null): Promise<Message> {
+    return this.http.put<Message>(`${WS}/messages/${seg(uuid)}/team`, { team_id: teamId });
+  }
+
+  /** Returns the tags on recent messages, most used first. */
+  tags(): Promise<TagCount[]> {
+    return this.http.get<TagCount[]>(`${WS}/message-tags`);
+  }
+
   /** Quarantines a message and optionally learns a filter from it. */
   markSpam(uuid: string, input?: MarkSpamInput): Promise<Message> {
     return this.http.post<Message>(`${WS}/messages/${seg(uuid)}/spam`, input ?? {});
@@ -143,6 +166,46 @@ export class MessagesClient {
    */
   downloadAttachment(uuid: string, idx: number): Promise<{ data: ArrayBuffer; contentType: string }> {
     return this.http.download(`${WS}/messages/${seg(uuid)}/attachments/${seg(idx)}`);
+  }
+}
+
+/** Turns a submission query into the API's query parameters. */
+function submissionQuery(formId: number, options: SubmissionQuery = {}, extra: Record<string, string> = {}): string {
+  const { answers, ...rest } = options;
+  const params: Record<string, string | number | boolean | undefined> = { form_id: formId, ...rest, ...extra };
+  for (const [key, value] of Object.entries(answers ?? {})) {
+    if (value !== null && typeof value === 'object') {
+      if (value.gte !== undefined) params[`field.${key}[gte]`] = value.gte;
+      if (value.lte !== undefined) params[`field.${key}[lte]`] = value.lte;
+    } else {
+      params[`field.${key}`] = value;
+    }
+  }
+  return query(params);
+}
+
+/**
+ * Reads a form's responses with their typed answers: pages of submissions,
+ * per-question figures, and CSV or JSON exports. Reading needs only the
+ * `read` scope. Personal-data answers are exported only to keys with the
+ * `admin` scope.
+ */
+export class SubmissionsClient {
+  constructor(private readonly http: HttpClient) {}
+
+  /** Returns a page of a form's submissions, newest first, with `data`. */
+  list(formId: number, options?: SubmissionQuery): Promise<PageableResponse<Message>> {
+    return this.http.getPage<Message>(`${WS}/form-submissions${submissionQuery(formId, options)}`);
+  }
+
+  /** Returns per-question counts, averages, and recent text answers. */
+  summary(formId: number, options?: SubmissionQuery): Promise<SubmissionSummary> {
+    return this.http.get<SubmissionSummary>(`${WS}/form-submissions/summary${submissionQuery(formId, options)}`);
+  }
+
+  /** Downloads the matching submissions as a CSV (labels as headers) or JSON file. */
+  export(formId: number, format: 'csv' | 'json' = 'csv', options?: SubmissionQuery): Promise<{ data: ArrayBuffer; contentType: string }> {
+    return this.http.download(`${WS}/form-submissions/export${submissionQuery(formId, options, { format })}`);
   }
 }
 

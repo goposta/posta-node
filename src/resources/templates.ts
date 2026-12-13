@@ -64,9 +64,27 @@ export class TemplatesClient {
     return this.http.post<Template>(`${WS}/templates/import`, payload);
   }
 
-  /** Creates a template from a raw HTML document. */
+  /**
+   * Creates a template from a raw HTML document, sent as a multipart upload
+   * named `<name ?? display_name ?? 'template'>.html`.
+   */
   importHtml(input: ImportHtmlInput): Promise<Template> {
-    return this.http.post<Template>(`${WS}/templates/import-html`, input);
+    const form = new FormData();
+    const blob = typeof input.html === 'string'
+      ? new Blob([input.html], { type: 'text/html' })
+      : input.html;
+    form.append('file', blob, `${input.name ?? input.display_name ?? 'template'}.html`);
+    const fields: Record<string, string | undefined> = {
+      name: input.name,
+      display_name: input.display_name,
+      subject: input.subject ?? input.subject_template,
+      language: input.language,
+      description: input.description,
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== '') form.append(key, value);
+    }
+    return this.http.upload<Template>(`${WS}/templates/import-html`, form);
   }
 
   /** Returns every version of a template, newest first. */

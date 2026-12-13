@@ -119,6 +119,8 @@ export interface Attachment {
   filename: string;
   content: string;
   content_type: string;
+  /** Sends the attachment inline, for an HTML body that shows it as `<img src="cid:ID">`. */
+  content_id?: string;
 }
 
 /** Response after sending an email. */
@@ -428,6 +430,14 @@ export interface MessageListOptions extends ListOptions {
   /** ISO-8601 bounds on submission time. */
   after?: string;
   before?: string;
+  /** Keep messages carrying this tag. */
+  tag?: string;
+  /** `low`, `normal`, `high`, or `urgent`. */
+  priority?: string;
+  /** Keep messages routed to this team. */
+  team_id?: number;
+  /** Keep messages assigned to the caller or routed to one of their teams. */
+  mine?: boolean;
 }
 
 /** Filters received inbound email. */
@@ -458,7 +468,10 @@ export interface Stylesheet {
   id: number;
   user_id: number;
   workspace_id?: number | null;
+  /** Identifier, like `brand`: lowercase letters, digits and hyphens. */
   name: string;
+  /** The stylesheet's label. */
+  display_name: string;
   css: string;
   created_at: string;
   updated_at?: string | null;
@@ -498,7 +511,13 @@ export interface Template {
   id: number;
   user_id: number;
   workspace_id?: number | null;
+  /**
+   * Identifier, like `welcome-email`: lowercase letters, digits and hyphens.
+   * This is what you pass as `template` when sending.
+   */
   name: string;
+  /** The template's label. */
+  display_name: string;
   description?: string;
   default_language?: string;
   /** JSON used to render previews of this template. */
@@ -516,9 +535,14 @@ export interface TemplateListItem extends Template {
   languages?: string[];
 }
 
-/** Creates a template. Content is added afterwards as a version. */
+/**
+ * Creates a template. Content is added afterwards as a version. Provide
+ * `name` (identifier, like `welcome-email`), `display_name` (label), or both;
+ * the server derives the missing one.
+ */
 export interface CreateTemplateInput {
-  name: string;
+  name?: string;
+  display_name?: string;
   description?: string;
   default_language?: string;
   sample_data?: string;
@@ -526,7 +550,9 @@ export interface CreateTemplateInput {
 
 /** Changes a template's metadata. Omitted fields are left unchanged. */
 export interface UpdateTemplateInput {
+  /** Renaming breaks callers that send by the old name. */
   name?: string;
+  display_name?: string;
   description?: string | null;
   default_language?: string;
   sample_data?: string | null;
@@ -571,6 +597,7 @@ export interface TemplateExportVersion {
  */
 export interface TemplateExport {
   name: string;
+  display_name?: string;
   description?: string;
   default_language?: string;
   sample_data?: string;
@@ -579,13 +606,25 @@ export interface TemplateExport {
   exported_at?: string;
 }
 
-/** Creates a template from a raw HTML document. */
+/**
+ * Creates a template from a raw HTML document, uploaded as a `.html` file
+ * (max 2 MB). Every field but `html` overrides a default the server derives.
+ */
 export interface ImportHtmlInput {
-  name: string;
-  description?: string;
+  /** The HTML document. */
+  html: string | Blob;
+  /** Identifier, like `welcome-email`. Defaults to one derived from the filename. */
+  name?: string;
+  /** The template's label. Defaults to the filename stem. */
+  display_name?: string;
+  /** Subject line. Defaults to the document's `<title>`. */
+  subject?: string;
+  /** @deprecated Use `subject`. */
   subject_template?: string;
-  html: string;
+  /** Language code. Defaults to the workspace's default language. */
   language?: string;
+  /** Defaults to `Imported from <filename>`. */
+  description?: string;
 }
 
 /** Opens a new version, copying the active one's localizations. */
@@ -641,9 +680,13 @@ export interface UpdateLanguageInput {
   is_default?: boolean;
 }
 
-/** Creates or replaces a stylesheet. */
+/**
+ * Creates or replaces a stylesheet. Provide `name` (identifier, like `brand`),
+ * `display_name` (label), or both; the server derives the missing one.
+ */
 export interface StylesheetInput {
-  name: string;
+  name?: string;
+  display_name?: string;
   css: string;
 }
 
@@ -1296,17 +1339,79 @@ export interface MessageData {
 // Web forms and messages
 // ─────────────────────────────────────────────────────────────────────────
 
+/** One choice of a `select` or `multiselect` question. */
+export interface FormFieldOption {
+  /** What is submitted, stored in `data`, and matched by routing rules. */
+  value: string;
+  label?: string;
+  /** On a single-choice question: the section this answer leads to, or `submit`. */
+  goto?: string;
+}
+
+/**
+ * One entry of a form's schema: a question, or a `section` that starts a new
+ * page. Keys are stable: once saved, a key can be archived but not renamed.
+ */
+export interface FormField {
+  key: string;
+  label: string;
+  /**
+   * `text`, `textarea`, `email`, `phone`, `number`, `url`, `date`, `time`,
+   * `select`, `multiselect`, `checkbox`, `scale`, `rating`, `hidden`, or
+   * `section`.
+   */
+  type: string;
+  required?: boolean;
+  /** `sender_email`, `sender_name`, `sender_phone`, `subject`, or `body`. */
+  role?: string;
+  /**
+   * Personal data: hidden in notification emails, never prefilled from links,
+   * encrypted at rest when the deployment has an encryption key, and left out
+   * of webhooks when the form's `redact_pii_in_webhooks` is set.
+   */
+  pii?: boolean;
+  min_len?: number;
+  max_len?: number;
+  min?: number;
+  max?: number;
+  pattern?: string;
+  options?: FormFieldOption[];
+  /** `radio` or `dropdown` for `select`; `checkboxes` or `list` for `multiselect`. */
+  display?: string;
+  min_label?: string;
+  max_label?: string;
+  placeholder?: string;
+  help?: string;
+  archived?: boolean;
+  /** On a section: where its page leads, a later section's key or `submit`. */
+  next?: string;
+}
+
 /** A web form endpoint that turns public submissions into messages. */
 export interface Form {
   id: number;
   uuid: string;
   workspace_id?: number | null;
+  /** Identifier, like `contact-form`: lowercase letters, digits and hyphens. */
   name: string;
-  slug?: string;
+  /** The form's label. */
+  display_name: string;
   description?: string;
   public_key: string;
   /** `active`, `paused`, or `archived`. */
   status: string;
+  /** `inbox` (conversations to answer) or `collect` (responses read as a table). */
+  mode?: string;
+  /** The questions. Absent for a form that accepts any fields. */
+  fields?: FormField[] | null;
+  /** Increments whenever `fields` changes; each message records the version it was validated by. */
+  schema_version?: number;
+  /** What happens to submitted keys the schema does not declare: `keep`, `drop`, or `reject`. */
+  unknown_fields?: string;
+  /** Leave answers to personal-data questions out of webhook payloads. */
+  redact_pii_in_webhooks?: boolean;
+  /** The deployment encrypts personal-data answers at rest, so they cannot be filtered or searched. */
+  pii_encrypted?: boolean;
   allowed_origins?: string[];
   strict_origin: boolean;
   honeypot_field?: string;
@@ -1335,11 +1440,22 @@ export interface Form {
   updated_at?: string | null;
 }
 
-/** Creates a form endpoint. The anti-spam defaults are sensible. */
+/**
+ * Creates a form endpoint. The anti-spam defaults are sensible. Provide
+ * `name` (identifier, like `contact-form`), `display_name` (label), or both;
+ * the server derives the missing one.
+ */
 export interface CreateFormInput {
-  name: string;
-  slug?: string;
+  name?: string;
+  display_name?: string;
   description?: string;
+  /** `inbox` (default) or `collect`. A collect form defaults to a daily digest. */
+  mode?: string;
+  /** Questions to validate submissions against and store as typed `data`. */
+  fields?: FormField[];
+  /** `keep` (default), `drop`, or `reject`. */
+  unknown_fields?: string;
+  redact_pii_in_webhooks?: boolean;
   /**
    * Site origins permitted to submit. With `strict_origin` this is the main
    * defence against a copied endpoint.
@@ -1361,10 +1477,16 @@ export interface CreateFormInput {
 /** Changes a form. Omitted fields are left unchanged. */
 export interface UpdateFormInput {
   name?: string;
-  slug?: string;
+  display_name?: string;
   description?: string;
   /** `active`, `paused`, or `archived`. */
   status?: string;
+  /** `inbox` or `collect`. */
+  mode?: string;
+  /** Replaces the questions. Saved keys cannot be removed; archive them instead. */
+  fields?: FormField[];
+  unknown_fields?: string;
+  redact_pii_in_webhooks?: boolean;
   allowed_origins?: string[] | null;
   strict_origin?: boolean;
   honeypot_field?: string | null;
@@ -1453,7 +1575,15 @@ export interface Message {
   form?: Form | null;
   subject?: string;
   body?: string;
+  /** The submitted fields as text, in submitted order. */
   fields?: MessageField[];
+  /**
+   * The typed answers of a form with questions, keyed by question key:
+   * numbers stay numbers, checkboxes booleans, and multi-choice answers arrays.
+   */
+  data?: Record<string, unknown> | null;
+  /** The form schema version the answers were validated by. */
+  schema_version?: number;
   attachments?: MessageAttachment[];
   sender_name?: string;
   sender_email?: string;
@@ -1463,6 +1593,16 @@ export interface Message {
   spam_score: number;
   scan_reasons?: string[];
   assigned_to_id?: number | null;
+  assigned_to?: { id: number; name: string } | null;
+  tags?: string[];
+  /** `low`, `normal`, `high`, or `urgent`. */
+  priority?: string;
+  team_id?: number | null;
+  team?: { id: number; name: string } | null;
+  /** UUIDs of the routing rules that matched. */
+  matched_rules?: string[] | null;
+  /** The routing rules that matched, by name (single-message reads only). */
+  routed_by?: { uuid: string; name: string }[];
   client_ip?: string;
   origin?: string;
   referer?: string;
@@ -1633,8 +1773,10 @@ export interface InboundEmail {
  */
 export interface Workspace {
   id: number;
+  /** Identifier, like `acme`: lowercase letters, digits and hyphens. Never changes. */
   name: string;
-  slug?: string;
+  /** The workspace's label. */
+  display_name: string;
   description?: string;
   owner_id?: number;
   role?: string;
@@ -1644,18 +1786,25 @@ export interface Workspace {
   created_at: string;
 }
 
-/** Creates a workspace. `seed_defaults` fills it with starter content. */
+/**
+ * Creates a workspace. `seed_defaults` fills it with starter content. Provide
+ * `name` (identifier, like `acme`, unique on the platform), `display_name`
+ * (label), or both; the server derives the missing one.
+ */
 export interface CreateWorkspaceInput {
-  name: string;
-  slug?: string;
+  name?: string;
+  display_name?: string;
   description?: string;
   default_language?: string;
   seed_defaults?: boolean;
 }
 
-/** Renames or re-describes a workspace. */
+/**
+ * Renames or re-describes a workspace. A workspace's `name` cannot change;
+ * set `display_name` to rename it.
+ */
 export interface UpdateWorkspaceInput {
-  name?: string;
+  display_name?: string;
   description?: string;
   default_language?: string;
 }
@@ -1842,8 +1991,10 @@ export interface AuthResponse {
 
 /** The single sign-on provider an address should use. */
 export interface SsoProvider {
+  /** Identifier used in `/auth/oauth/{name}/authorize`. */
   name: string;
-  slug: string;
+  /** Shown on the sign-in button. */
+  display_name: string;
   type: string;
 }
 
@@ -2009,7 +2160,7 @@ export interface UserMetrics {
 export interface AdminWorkspace {
   id: number;
   name: string;
-  slug?: string;
+  display_name: string;
   owner_id: number;
   plan_id?: number | null;
   plan_name?: string;
@@ -2211,8 +2362,10 @@ export interface UpdateInfo {
 /** An SSO provider configured for the platform. */
 export interface OAuthProvider {
   id: number;
+  /** Identifier used in the sign-in URLs, like `google`. Never changes. */
   name: string;
-  slug: string;
+  /** Shown on the sign-in button. */
+  display_name: string;
   /** The protocol family, such as `oidc`, `google`, or `github`. */
   type: string;
   issuer?: string;
@@ -2233,8 +2386,14 @@ export interface OAuthProvider {
  * for one that publishes no discovery document.
  */
 export interface CreateOAuthProviderInput {
-  name: string;
-  slug: string;
+  /**
+   * Identifier used in the sign-in URLs, like `google`: lowercase letters,
+   * digits and hyphens. Derived from `display_name` when omitted; cannot
+   * change later.
+   */
+  name?: string;
+  /** Shown on the sign-in button. Defaults to `name`. */
+  display_name?: string;
   type: string;
   client_id: string;
   client_secret: string;
@@ -2248,9 +2407,12 @@ export interface CreateOAuthProviderInput {
   hidden?: boolean;
 }
 
-/** Changes an SSO provider. Omit `client_secret` to keep the stored one. */
+/**
+ * Changes an SSO provider. Omit `client_secret` to keep the stored one. A
+ * provider's `name` cannot change; set `display_name` to rename it.
+ */
 export interface UpdateOAuthProviderInput {
-  name?: string;
+  display_name?: string;
   client_id?: string;
   client_secret?: string;
   issuer?: string;
@@ -2371,6 +2533,16 @@ export interface MessageEventPayload {
   client_ip?: string;
   received_at: string;
   timestamp: string;
+  /** Typed answers keyed by question key, for forms with questions. */
+  data?: Record<string, unknown>;
+  schema_version?: number;
+  tags?: string[];
+  priority?: string;
+  team_id?: number;
+  assigned_to_id?: number;
+  matched_rules?: string[];
+  /** Personal-data answers left out because the form redacts them from webhooks. */
+  redacted_fields?: string[];
 }
 
 /** Any Posta webhook payload. Narrow on the `event` field. */
@@ -2381,3 +2553,60 @@ export type WebhookPayload =
   | UnsubscribeEventPayload
   | InboundEventPayload
   | MessageEventPayload;
+
+// ─────────────────────────────────────────────────────────────────────────
+// Form submissions
+// ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * Filters a form's submissions. `answers` filters on typed answers: a plain
+ * value means equality (`{ department: 'sales' }`), and `{ gte, lte }` bounds a
+ * number, scale, rating, date, or time question (`{ nps: { gte: 9 } }`).
+ * A multi-choice question matches when the value is among the chosen options.
+ */
+export interface SubmissionQuery extends ListOptions {
+  /** `received` and `flagged` by default: spam is not a response. */
+  status?: string;
+  q?: string;
+  after?: string;
+  before?: string;
+  tag?: string;
+  priority?: string;
+  answers?: Record<string, string | number | boolean | { gte?: string | number; lte?: string | number }>;
+}
+
+/** One option of a choice question, and how many responses chose it. */
+export interface SubmissionOptionCount {
+  value: string;
+  label?: string;
+  count: number;
+}
+
+/** What a form's responses say about one question. */
+export interface SubmissionFieldSummary {
+  key: string;
+  label: string;
+  type: string;
+  pii?: boolean;
+  answered: number;
+  options?: SubmissionOptionCount[];
+  mean?: number;
+  min?: number;
+  max?: number;
+  samples?: string[];
+  /** Text answers are not quoted: personal data, and the caller may not read it in bulk. */
+  samples_hidden?: boolean;
+}
+
+export interface SubmissionSummary {
+  total: number;
+  /** The summary covers only the newest responses. */
+  truncated?: boolean;
+  fields: SubmissionFieldSummary[];
+}
+
+/** A tag in use, and how many recent messages carry it. */
+export interface TagCount {
+  tag: string;
+  count: number;
+}
